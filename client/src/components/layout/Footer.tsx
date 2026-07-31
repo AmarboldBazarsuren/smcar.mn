@@ -99,6 +99,12 @@ export default function Footer() {
                   +976 7210-5633
                 </a>
               </li>
+              <li>
+                <span className="text-red-50/55 text-[13px] block">И-мэйл</span>
+                <a href="mailto:somangtrd@gmail.com" className="text-white hover:text-red-300 transition break-all">
+                  somangtrd@gmail.com
+                </a>
+              </li>
               <li className="text-red-50/55 text-[13px] pt-1">
                 Ажиллах цаг: Дав–Ням 09:00–20:00
               </li>
