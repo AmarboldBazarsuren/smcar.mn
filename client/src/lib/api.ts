@@ -11,6 +11,7 @@ import type {
   Reservation,
   FeeSettings,
   FeaturedCar,
+  CarFacets,
 } from '../types'
 
 // Бүх хүсэлт бидний backend-аар дамжина (CORS шийдвэр)
@@ -42,6 +43,25 @@ export async function fetchCars(filters: CarFilters = {}): Promise<CarsResponse>
     return { cars: data?.cars || [], total: data?.total || 0, page: data?.page || 1, totalPages: data?.totalPages || 1 }
   } catch {
     return { cars: [], total: 0, page: 1, totalPages: 1 }
+  }
+}
+
+// Шүүлтүүрийн facet — үйлдвэрлэгч бүрийн (мөн брэнд сонгосон үед загвар
+// бүрийн) зарын тоо. Encar-ийн iNav мод дээр суурилсан тул одоогийн шүүлтийн
+// хүрээнд тооцогдоно.
+export async function fetchCarFacets(filters: CarFilters = {}): Promise<CarFacets> {
+  try {
+    const params = Object.fromEntries(
+      Object.entries(filters).filter(([, v]) => v !== undefined && v !== '')
+    )
+    const { data } = await api.get('/cars/facets', { params })
+    return {
+      manufacturers: Array.isArray(data?.manufacturers) ? data.manufacturers : [],
+      models: Array.isArray(data?.models) ? data.models : [],
+      total: data?.total || 0,
+    }
+  } catch {
+    return { manufacturers: [], models: [], total: 0 }
   }
 }
 

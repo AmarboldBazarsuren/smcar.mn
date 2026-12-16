@@ -385,11 +385,11 @@ export default function Home() {
                 010-5657-6492
               </a>
               <a
-                href="tel:+97672105633"
+                href="tel:+97699062328"
                 className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 backdrop-blur-sm border border-white/25 text-white text-[15px] font-medium px-6 py-3.5 rounded-full transition"
               >
                 <span aria-hidden>🇲🇳</span>
-                7210-5633
+                9906-2328
               </a>
             </div>
           </div>

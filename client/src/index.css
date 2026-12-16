@@ -49,6 +49,13 @@ body {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 999px; }
 
+/* Шүүлтүүрийн жагсаалт (үйлдвэрлэгч/загвар) — encar.mn шиг нарийн scrollbar */
+.filter-scroll { scrollbar-width: thin; scrollbar-color: #d1d5db transparent; }
+.filter-scroll::-webkit-scrollbar { width: 4px; }
+.filter-scroll::-webkit-scrollbar-track { background: #f3f4f6; border-radius: 999px; }
+.filter-scroll::-webkit-scrollbar-thumb { background: #c4c8ce; border-radius: 999px; }
+.filter-scroll::-webkit-scrollbar-thumb:hover { background: #9ca3b8; }
+
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }

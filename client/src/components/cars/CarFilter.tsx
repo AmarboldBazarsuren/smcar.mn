@@ -1,317 +1,441 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { fetchCars, fetchExchangeRate } from '../../lib/api'
-import type { CarFilters } from '../../types'
+import { fetchCarFacets } from '../../lib/api'
+import type { CarFilters, FacetItem } from '../../types'
 
-const BRANDS = [
-  'Kia', 'Genesis', 'Porsche', 'Jeep', 'Lexus', 'Honda', 'Bentley',
-  'Lamborghini', 'McLaren', 'Mazda', 'Hyundai', 'Chevrolet', 'Mini',
-  'Volkswagen', 'Toyota', 'Cadillac', 'Infiniti', 'Aston Martin',
-  'Mercedes-Benz', 'Renault', 'Land Rover', 'Ford', 'Lincoln', 'Peugeot',
-  'Nissan', 'Suzuki', 'BMW', 'Audi', 'Volvo', 'Tesla', 'Maserati',
-  'Jaguar', 'Rolls-Royce', 'GMC', 'BYD', 'Fiat',
-]
+// encar.mn/search-ийн "Түлшний төрөл" — backend FUEL_EN_TO_KO дэмждэг утгууд.
 const FUEL_TYPES = [
   { value: 'Gasoline', label: 'Бензин' },
   { value: 'Diesel', label: 'Дизель' },
-  { value: 'Electric', label: 'Цахилгаан' },
   { value: 'Hybrid', label: 'Хайбрид' },
+  { value: 'Electric', label: 'Цахилгаан' },
+  { value: 'LPG', label: 'Газ' },
 ]
+
+// encar.mn/search-ийн "Хурдны хайрцаг" — Автомат / Механик / Хагас автомат.
+const TRANSMISSIONS = [
+  { value: 'Auto', label: 'Автомат' },
+  { value: 'Manual', label: 'Механик' },
+  { value: 'Semi-Automatic', label: 'Хагас автомат' },
+]
+
+// encar.mn/search-ийн "Гадаад өнгө". value нь backend COLOR_EN_TO_KO-ийн
+// түлхүүр (жижиг үсэг).
 const COLORS = [
-  { value: 'white', label: 'Цагаан' },
-  { value: 'black', label: 'Хар' },
-  { value: 'gray', label: 'Саарал' },
-  { value: 'silver', label: 'Мөнгөлөг' },
-  { value: 'red', label: 'Улаан' },
-  { value: 'blue', label: 'Цэнхэр' },
-  { value: 'yellow', label: 'Шар' },
-  { value: 'green', label: 'Ногоон' },
-  { value: 'brown', label: 'Хүрэн' },
-  { value: 'purple', label: 'Ягаан' },
-  { value: 'orange', label: 'Улбар шар' },
-  { value: 'gold', label: 'Алтлаг' },
-  { value: 'beige', label: 'Цөөвөр' },
+  { value: 'white', label: 'Цагаан', hex: '#ffffff', border: true },
+  { value: 'black', label: 'Хар', hex: '#1c1c1c' },
+  { value: 'silver', label: 'Мөнгөлөг', hex: '#cbd5e1' },
+  { value: 'gray', label: 'Саарал', hex: '#6b7280' },
+  { value: 'red', label: 'Улаан', hex: '#dc2626' },
+  { value: 'blue', label: 'Цэнхэр', hex: '#2563eb' },
+  { value: 'brown', label: 'Бор', hex: '#7c4a1e' },
+  { value: 'green', label: 'Ногоон', hex: '#16a34a' },
+  { value: 'yellow', label: 'Шар', hex: '#eab308' },
+  { value: 'gold', label: 'Алтлаг', hex: '#c9a227' },
 ]
-const BODY_TYPES = [
-  { value: 'sedan', label: 'Седан' },
-  { value: 'suv', label: 'SUV' },
-  { value: 'hatchback', label: 'Хетчбэк' },
-  { value: 'coupe', label: 'Купе' },
-  { value: 'convertible', label: 'Кабриолет' },
-  { value: 'wagon', label: 'Вагон' },
-  { value: 'pickup', label: 'Пикап' },
-  { value: 'van', label: 'Вэн' },
-  { value: 'minivan', label: 'Минивэн' },
-  { value: 'crossover', label: 'Кроссовер' },
-  { value: 'truck', label: 'Ачааны' },
-]
+
+const YEARS = Array.from({ length: 2026 - 2005 + 1 }, (_, i) => 2026 - i)
+
+// Үнэ — сая ₮ (CarList нь эдгээрийг USD руу хөрвүүлж API руу дамжуулна).
+const PRICES = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120, 140, 160, 180, 200, 250, 300, 400, 500, 700, 1000]
+
+// Гүйлт — км
+const MILEAGES = [0, 10000, 20000, 30000, 50000, 70000, 100000, 150000, 200000, 300000]
+
+const fmt = (n: number) => n.toLocaleString('en-US')
 
 interface Props {
   filters: CarFilters
   onFilterChange: (f: Partial<CarFilters>) => void
   availableBrands?: string[]
   availableModels?: string[]
+  /** CarList-ийн USD руу хөрвүүлсэн шүүлт — facet тоог зөв тооцоход хэрэгтэй. */
+  facetFilters?: Partial<CarFilters>
 }
 
-export default function CarFilter({ filters, onFilterChange, availableBrands, availableModels }: Props) {
-  const { data: modelData } = useQuery({
-    queryKey: ['brandModels', filters.brand],
-    queryFn: () => fetchCars({ brand: filters.brand, limit: 500 }),
-    enabled: !!filters.brand,
-  })
-  const { data: rates } = useQuery({ queryKey: ['exchangeRate'], queryFn: fetchExchangeRate })
-
-  const models = modelData?.cars
-    ? [...new Set(modelData.cars.map((c) => c.model).filter(Boolean))].sort()
-    : []
-
-  // MNT (сая ₮) ↔ USD conversion. Backend нь min_price/max_price-ыг USD-аар хүлээж байна.
-  const usdPerMillionMnt = rates ? 1_000_000 / rates.usdToMnt : 0
-  const mntMillionToUsd = (m: number | undefined) => (m && usdPerMillionMnt ? Math.round(m * usdPerMillionMnt) : undefined)
-  const usdToMntMillion = (u: number | undefined) => (u && usdPerMillionMnt ? Math.round(u / usdPerMillionMnt) : '')
-
-  const selectClass = 'w-full text-[18px] text-gray-700 border border-gray-200 rounded-lg px-3 py-2.5 bg-white focus:outline-none focus:border-gray-400 transition'
-  const inputClass = 'w-full text-[18px] text-gray-700 border border-gray-200 rounded-lg px-3 py-2.5 bg-white focus:outline-none focus:border-gray-400 transition placeholder-gray-400'
+/** ===== Хураагддаг хэсэг (encar.mn-ий sidebar карт) ===== */
+function Section({
+  title,
+  children,
+  disabled,
+  defaultOpen = true,
+}: {
+  title: string
+  children?: ReactNode
+  disabled?: boolean
+  defaultOpen?: boolean
+}) {
+  const [open, setOpen] = useState(defaultOpen)
+  const isOpen = open && !disabled
 
   return (
-    <div className="space-y-5">
-      {/* Search */}
-      <div>
-        <label className="block text-[14px] font-semibold text-gray-500 uppercase tracking-wider mb-2">Хайх</label>
-        <input
-          type="text"
-          placeholder="Брэнд, загвар, хувилбар"
-          value={filters.search || ''}
-          onChange={(e) => onFilterChange({ search: e.target.value || undefined })}
-          className={inputClass}
-        />
-      </div>
-
-      {/* Brand */}
-      <div>
-        <label className="block text-[14px] font-semibold text-gray-500 uppercase tracking-wider mb-2">Брэнд</label>
-        <select
-          value={filters.brand || ''}
-          onChange={(e) => onFilterChange({ brand: e.target.value, model: undefined })}
-          className={selectClass}
+    <div className="border border-gray-200 rounded-lg bg-white mb-2.5 overflow-hidden">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((v) => !v)}
+        className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left ${
+          disabled ? 'cursor-default' : 'hover:bg-gray-50'
+        } transition`}
+      >
+        <span
+          className={`text-[13px] font-bold uppercase tracking-wide ${
+            disabled ? 'text-gray-300' : 'text-gray-700'
+          }`}
         >
-          <option value="">Бүгд</option>
-          {(availableBrands || BRANDS).map((b) => <option key={b} value={b}>{b}</option>)}
-        </select>
-      </div>
+          {title}
+        </span>
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          className={`shrink-0 transition-transform ${disabled ? 'text-gray-300' : 'text-gray-400'} ${
+            isOpen ? '' : 'rotate-180'
+          }`}
+        >
+          <path d="m18 15-6-6-6 6" />
+        </svg>
+      </button>
+      {isOpen && <div className="px-3.5 pb-3.5">{children}</div>}
+    </div>
+  )
+}
 
-      {/* Model */}
-      {(availableModels || (filters.brand && models.length > 0)) && (
-        <div>
-          <label className="block text-[14px] font-semibold text-gray-500 uppercase tracking-wider mb-2">Загвар</label>
-          <select
-            value={filters.model || ''}
-            onChange={(e) => onFilterChange({ model: e.target.value })}
-            className={selectClass}
+/** ===== Radio жагсаалт (үйлдвэрлэгч / загвар) — scroll хийгддэг ===== */
+function FacetList({
+  items,
+  selected,
+  onSelect,
+  name,
+}: {
+  items: FacetItem[]
+  selected?: string
+  onSelect: (value: string | undefined) => void
+  name: string
+}) {
+  const boxRef = useRef<HTMLDivElement>(null)
+
+  // Сонгогдсон мөрийг харагдах хэсэгт нь автоматаар авчирна — жагсаалт урт
+  // үед (76 үйлдвэрлэгч) хэрэглэгч сонголтоо хайх шаардлагагүй.
+  useEffect(() => {
+    if (!selected || !boxRef.current) return
+    const el = boxRef.current.querySelector('[data-selected="true"]')
+    if (el) (el as HTMLElement).scrollIntoView({ block: 'nearest' })
+  }, [selected, items])
+
+  if (items.length === 0) {
+    return <p className="text-[13px] text-gray-400 py-1">Илэрц алга</p>
+  }
+
+  return (
+    <div ref={boxRef} className="max-h-[200px] overflow-y-auto pr-1 filter-scroll">
+      {items.map((it) => {
+        const active = selected === it.name
+        return (
+          <label
+            key={it.name}
+            data-selected={active}
+            className="flex items-center gap-2 py-[5px] cursor-pointer group"
           >
-            <option value="">Бүгд</option>
-            {(availableModels || models).map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-        </div>
-      )}
-
-      {/* Body type */}
-      {!availableModels && (
-        <div>
-          <label className="block text-[14px] font-semibold text-gray-500 uppercase tracking-wider mb-2">Кузов</label>
-          <select
-            value={filters.body_type || ''}
-            onChange={(e) => onFilterChange({ body_type: e.target.value || undefined })}
-            className={selectClass}
-          >
-            <option value="">Бүгд</option>
-            {BODY_TYPES.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-          </select>
-        </div>
-      )}
-
-      {/* Year range */}
-      <div>
-        <label className="block text-[14px] font-semibold text-gray-500 uppercase tracking-wider mb-2">Он</label>
-        <div className="flex gap-2">
-          <select
-            value={filters.yearFrom || ''}
-            onChange={(e) => onFilterChange({ yearFrom: e.target.value ? Number(e.target.value) : undefined })}
-            className={selectClass}
-          >
-            <option value="">Эхлэл</option>
-            {Array.from({ length: 2026 - 2010 + 1 }, (_, i) => 2026 - i).map((y) => (
-              <option key={y} value={y}>{y}</option>
-            ))}
-          </select>
-          <span className="text-gray-300 self-center">—</span>
-          <select
-            value={filters.yearTo || ''}
-            onChange={(e) => onFilterChange({ yearTo: e.target.value ? Number(e.target.value) : undefined })}
-            className={selectClass}
-          >
-            <option value="">Төгсгөл</option>
-            {Array.from({ length: 2026 - 2010 + 1 }, (_, i) => 2026 - i).map((y) => (
-              <option key={y} value={y}>{y}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Price range (MNT сая → USD backend) */}
-      <div>
-        <label className="block text-[14px] font-semibold text-gray-500 uppercase tracking-wider mb-2">Үнэ (сая ₮)</label>
-        <div className="flex gap-2">
-          <input
-            type="number"
-            placeholder="Доод"
-            value={usdToMntMillion(filters.priceFrom)}
-            onChange={(e) => onFilterChange({ priceFrom: e.target.value ? mntMillionToUsd(Number(e.target.value)) : undefined })}
-            className={inputClass}
-          />
-          <span className="text-gray-300 self-center">—</span>
-          <input
-            type="number"
-            placeholder="Дээд"
-            value={usdToMntMillion(filters.priceTo)}
-            onChange={(e) => onFilterChange({ priceTo: e.target.value ? mntMillionToUsd(Number(e.target.value)) : undefined })}
-            className={inputClass}
-          />
-        </div>
-        <p className="text-[14px] text-gray-400 mt-1">Жишээ: 50 = 50 сая ₮</p>
-      </div>
-
-      {/* Fuel type */}
-      <div>
-        <label className="block text-[14px] font-semibold text-gray-500 uppercase tracking-wider mb-2">Түлш</label>
-        <div className="space-y-1.5">
-          {FUEL_TYPES.map((f) => (
-            <label key={f.value} className="flex items-center gap-2.5 cursor-pointer group">
-              <input
-                type="radio"
-                name="fuelType"
-                checked={filters.fuelType === f.value}
-                onChange={() => onFilterChange({ fuelType: filters.fuelType === f.value ? '' : f.value })}
-                className="w-3.5 h-3.5 accent-primary"
-              />
-              <span className="text-[18px] text-gray-600 group-hover:text-dark transition">{f.label}</span>
-            </label>
-          ))}
-        </div>
-      </div>
-
-      {/* Transmission */}
-      <div>
-        <label className="block text-[14px] font-semibold text-gray-500 uppercase tracking-wider mb-2">Хурдны хайрцаг</label>
-        <div className="flex gap-2">
-          {['Auto', 'Manual'].map((t) => (
-            <button
-              key={t}
-              onClick={() => onFilterChange({ transmission: filters.transmission === t ? '' : t })}
-              className={`flex-1 py-2 text-[16px] font-medium rounded-lg border transition ${
-                filters.transmission === t
-                  ? 'bg-dark text-white border-dark'
-                  : 'bg-white text-gray-600 border-gray-200 hover:border-gray-400'
+            <input
+              type="radio"
+              name={name}
+              checked={active}
+              onChange={() => onSelect(active ? undefined : it.name)}
+              onClick={() => { if (active) onSelect(undefined) }}
+              className="w-3.5 h-3.5 shrink-0 accent-primary cursor-pointer"
+            />
+            <span
+              className={`flex-1 min-w-0 truncate text-[14px] ${
+                active ? 'text-dark font-semibold' : 'text-gray-600 group-hover:text-dark'
               }`}
             >
-              {t === 'Auto' ? 'Автомат' : 'Механик'}
-            </button>
-          ))}
-        </div>
-      </div>
+              {it.name}
+            </span>
+            {it.count > 0 && (
+              <span className="text-[13px] text-gray-400 tabular-nums shrink-0">{fmt(it.count)}</span>
+            )}
+          </label>
+        )
+      })}
+    </div>
+  )
+}
 
-      {/* Color */}
-      <div>
-        <label className="block text-[14px] font-semibold text-gray-500 uppercase tracking-wider mb-2">Өнгө</label>
-        <select
-          value={filters.color || ''}
-          onChange={(e) => onFilterChange({ color: e.target.value || undefined })}
-          className={selectClass}
-        >
-          <option value="">Бүгд</option>
-          {COLORS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-        </select>
-      </div>
-
-      {/* Mileage range */}
-      <div>
-        <label className="block text-[14px] font-semibold text-gray-500 uppercase tracking-wider mb-2">Гүйлт (км)</label>
-        <div className="flex gap-2">
-          <input
-            type="number"
-            placeholder="Доод"
-            value={filters.minMileage || ''}
-            onChange={(e) => onFilterChange({ minMileage: e.target.value ? Number(e.target.value) : undefined })}
-            className={inputClass}
-          />
-          <span className="text-gray-300 self-center">—</span>
-          <input
-            type="number"
-            placeholder="Дээд"
-            value={filters.maxMileage || ''}
-            onChange={(e) => onFilterChange({ maxMileage: e.target.value ? Number(e.target.value) : undefined })}
-            className={inputClass}
-          />
-        </div>
-      </div>
-
-      {/* Quality checkboxes */}
-      <div className="space-y-2.5">
-        <label className="block text-[14px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Шалгуур</label>
-        <label className="flex items-center gap-2.5 cursor-pointer group">
-          <input
-            type="checkbox"
-            checked={filters.hasAccident === false}
-            onChange={(e) => onFilterChange({ hasAccident: e.target.checked ? false : undefined })}
-            className="w-4 h-4 accent-primary"
-          />
-          <span className="text-[18px] text-gray-600 group-hover:text-dark transition">Зөвхөн осолгүй</span>
-        </label>
-        <label className="flex items-center gap-2.5 cursor-pointer group">
-          <input
-            type="checkbox"
-            checked={filters.inspectionPassed === true}
-            onChange={(e) => onFilterChange({ inspectionPassed: e.target.checked ? true : undefined })}
-            className="w-4 h-4 accent-primary"
-          />
-          <span className="text-[18px] text-gray-600 group-hover:text-dark transition">Үзлэг хийгдсэн</span>
-        </label>
-        <label className="flex items-center gap-2.5 cursor-pointer group">
-          <input
-            type="checkbox"
-            checked={filters.isNewVehicle === true}
-            onChange={(e) => onFilterChange({ isNewVehicle: e.target.checked ? true : undefined })}
-            className="w-4 h-4 accent-primary"
-          />
-          <span className="text-[18px] text-gray-600 group-hover:text-dark transition">Зөвхөн шинэ машин</span>
-        </label>
-      </div>
-
-      {/* Reset */}
-      <button
-        onClick={() =>
-          onFilterChange({
-            search: undefined,
-            brand: undefined,
-            model: undefined,
-            body_type: undefined,
-            yearFrom: undefined,
-            yearTo: undefined,
-            priceFrom: undefined,
-            priceTo: undefined,
-            fuelType: undefined,
-            transmission: undefined,
-            color: undefined,
-            minMileage: undefined,
-            maxMileage: undefined,
-            hasAccident: undefined,
-            inspectionPassed: undefined,
-            isNewVehicle: undefined,
-          })
-        }
-        className="w-full text-[16px] font-medium text-gray-500 hover:text-primary underline underline-offset-2 transition py-1"
+/** ===== Checkbox мөр (өнгө / түлш / хурдны хайрцаг) ===== */
+function CheckRow({
+  label,
+  checked,
+  onToggle,
+  swatch,
+  swatchBorder,
+}: {
+  label: string
+  checked: boolean
+  onToggle: () => void
+  swatch?: string
+  swatchBorder?: boolean
+}) {
+  return (
+    <label className="flex items-center gap-2 py-[5px] cursor-pointer group">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={onToggle}
+        className="w-3.5 h-3.5 shrink-0 accent-primary cursor-pointer"
+      />
+      {swatch && (
+        <span
+          className={`w-3.5 h-3.5 rounded-full shrink-0 ${swatchBorder ? 'border border-gray-300' : ''}`}
+          style={{ backgroundColor: swatch }}
+        />
+      )}
+      <span
+        className={`text-[14px] ${checked ? 'text-dark font-semibold' : 'text-gray-600 group-hover:text-dark'}`}
       >
-        Шүүлтүүр цэвэрлэх
-      </button>
+        {label}
+      </span>
+    </label>
+  )
+}
+
+export default function CarFilter({
+  filters,
+  onFilterChange,
+  availableBrands,
+  availableModels,
+  facetFilters,
+}: Props) {
+  // Тусгай ангилал (ачааны машин) дээр брэнд/загварыг гаднаас өгдөг —
+  // тэр үед Encar-ийн facet дуудахгүй.
+  const overridden = !!(availableBrands || availableModels)
+
+  const src = facetFilters ?? filters
+  const facetQuery: Partial<CarFilters> = {
+    brand: filters.brand,
+    yearFrom: src.yearFrom,
+    yearTo: src.yearTo,
+    priceFrom: src.priceFrom,
+    priceTo: src.priceTo,
+    minMileage: src.minMileage,
+    maxMileage: src.maxMileage,
+    fuelType: src.fuelType,
+    transmission: src.transmission,
+    color: src.color,
+  }
+
+  const { data: facets, isLoading: facetsLoading } = useQuery({
+    queryKey: ['carFacets', facetQuery],
+    queryFn: () => fetchCarFacets(facetQuery),
+    enabled: !overridden,
+    staleTime: 30 * 60 * 1000,
+  })
+
+  const asFacets = (names?: string[]): FacetItem[] =>
+    (names || []).map((n) => ({ name: n, count: 0 }))
+
+  const brandItems: FacetItem[] = availableBrands
+    ? asFacets(availableBrands)
+    : facets?.manufacturers ?? []
+  const modelItems: FacetItem[] = availableModels
+    ? asFacets(availableModels)
+    : facets?.models ?? []
+
+  const selectClass =
+    'w-full text-[14px] text-gray-700 border border-gray-200 rounded-md px-2 py-2 bg-white focus:outline-none focus:border-gray-400 transition'
+
+  return (
+    <div>
+      {/* ===== Үйлдвэрлэсэн он ===== */}
+      <Section title="Үйлдвэрлэсэн он">
+        <div className="flex items-center gap-1.5">
+          <select
+            value={filters.yearFrom || ''}
+            onChange={(e) =>
+              onFilterChange({ yearFrom: e.target.value ? Number(e.target.value) : undefined })
+            }
+            className={selectClass}
+          >
+            <option value="">Доод</option>
+            {YEARS.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+          <span className="text-gray-300 shrink-0">–</span>
+          <select
+            value={filters.yearTo || ''}
+            onChange={(e) =>
+              onFilterChange({ yearTo: e.target.value ? Number(e.target.value) : undefined })
+            }
+            className={selectClass}
+          >
+            <option value="">Дээд</option>
+            {YEARS.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+        </div>
+      </Section>
+
+      {/* ===== Үйлдвэрлэгч ===== */}
+      {/* Тусгай ангилал (ачааны машин) дээр брэндийн жагсаалт байхгүй тул
+          хоосон хэсэг харуулахын оронд бүхэлд нь нуулаа. */}
+      {(!overridden || brandItems.length > 0) && (
+      <Section title={filters.brand ? `Үйлдвэрлэгч: ${filters.brand}` : 'Үйлдвэрлэгч'}>
+        {filters.brand && (
+          <div className="flex items-center justify-between gap-2 pb-2 mb-1 border-b border-gray-100">
+            <span className="text-[14px] font-semibold text-dark truncate">{filters.brand}</span>
+            <button
+              type="button"
+              aria-label="Үйлдвэрлэгчийг цуцлах"
+              onClick={() => onFilterChange({ brand: undefined, model: undefined })}
+              className="shrink-0 text-gray-400 hover:text-primary transition"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+              </svg>
+            </button>
+          </div>
+        )}
+        {facetsLoading && brandItems.length === 0 ? (
+          <div className="space-y-2 py-1">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="h-3.5 skeleton rounded" />
+            ))}
+          </div>
+        ) : (
+          <FacetList
+            name="brand"
+            items={brandItems}
+            selected={filters.brand}
+            onSelect={(v) => onFilterChange({ brand: v, model: undefined })}
+          />
+        )}
+      </Section>
+      )}
+
+      {/* ===== Загвар — үйлдвэрлэгч сонгомогц шууд гарч ирнэ ===== */}
+      <Section title="Загвар" disabled={!filters.brand && modelItems.length === 0}>
+        {facetsLoading && modelItems.length === 0 ? (
+          <div className="space-y-2 py-1">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-3.5 skeleton rounded" />
+            ))}
+          </div>
+        ) : (
+          <FacetList
+            name="model"
+            items={modelItems}
+            selected={filters.model}
+            onSelect={(v) => onFilterChange({ model: v })}
+          />
+        )}
+      </Section>
+
+      {/* ===== Үнэ (сая ₮) ===== */}
+      <Section title="Үнэ (сая ₮)">
+        <div className="flex items-center gap-1.5">
+          <select
+            value={filters.priceFrom ?? ''}
+            onChange={(e) =>
+              onFilterChange({ priceFrom: e.target.value ? Number(e.target.value) : undefined })
+            }
+            className={selectClass}
+          >
+            <option value="">Доод</option>
+            {PRICES.map((p) => (
+              <option key={p} value={p}>{p} сая</option>
+            ))}
+          </select>
+          <span className="text-gray-300 shrink-0">–</span>
+          <select
+            value={filters.priceTo ?? ''}
+            onChange={(e) =>
+              onFilterChange({ priceTo: e.target.value ? Number(e.target.value) : undefined })
+            }
+            className={selectClass}
+          >
+            <option value="">Дээд</option>
+            {PRICES.map((p) => (
+              <option key={p} value={p}>{p} сая</option>
+            ))}
+          </select>
+        </div>
+      </Section>
+
+      {/* ===== Гүйлт (км) ===== */}
+      <Section title="Гүйлт (км)">
+        <div className="flex items-center gap-1.5">
+          <select
+            value={filters.minMileage ?? ''}
+            onChange={(e) =>
+              onFilterChange({ minMileage: e.target.value ? Number(e.target.value) : undefined })
+            }
+            className={selectClass}
+          >
+            <option value="">Доод</option>
+            {MILEAGES.filter((m) => m > 0).map((m) => (
+              <option key={m} value={m}>{fmt(m)}</option>
+            ))}
+          </select>
+          <span className="text-gray-300 shrink-0">–</span>
+          <select
+            value={filters.maxMileage ?? ''}
+            onChange={(e) =>
+              onFilterChange({ maxMileage: e.target.value ? Number(e.target.value) : undefined })
+            }
+            className={selectClass}
+          >
+            <option value="">Дээд</option>
+            {MILEAGES.filter((m) => m > 0).map((m) => (
+              <option key={m} value={m}>{fmt(m)}</option>
+            ))}
+          </select>
+        </div>
+      </Section>
+
+      {/* ===== Гадаад өнгө ===== */}
+      <Section title="Гадаад өнгө">
+        {COLORS.map((c) => (
+          <CheckRow
+            key={c.value}
+            label={c.label}
+            swatch={c.hex}
+            swatchBorder={c.border}
+            checked={filters.color === c.value}
+            onToggle={() => onFilterChange({ color: filters.color === c.value ? undefined : c.value })}
+          />
+        ))}
+      </Section>
+
+      {/* ===== Түлшний төрөл ===== */}
+      <Section title="Түлшний төрөл">
+        {FUEL_TYPES.map((f) => (
+          <CheckRow
+            key={f.value}
+            label={f.label}
+            checked={filters.fuelType === f.value}
+            onToggle={() => onFilterChange({ fuelType: filters.fuelType === f.value ? undefined : f.value })}
+          />
+        ))}
+      </Section>
+
+      {/* ===== Хурдны хайрцаг ===== */}
+      <Section title="Хурдны хайрцаг">
+        {TRANSMISSIONS.map((t) => (
+          <CheckRow
+            key={t.value}
+            label={t.label}
+            checked={filters.transmission === t.value}
+            onToggle={() =>
+              onFilterChange({ transmission: filters.transmission === t.value ? undefined : t.value })
+            }
+          />
+        ))}
+      </Section>
     </div>
   )
 }

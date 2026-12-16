@@ -161,6 +161,18 @@ export interface FeaturedCar {
   updatedAt: string
 }
 
+// Sidebar шүүлтүүрийн facet (Encar iNav) — нэр + зарын тоо
+export interface FacetItem {
+  name: string
+  count: number
+}
+
+export interface CarFacets {
+  manufacturers: FacetItem[]
+  models: FacetItem[]
+  total: number
+}
+
 // API хариу
 export interface CarsResponse {
   cars: Car[]

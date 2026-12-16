@@ -83,17 +83,28 @@ function categoryGroup(brandKo, modelName, modelGroupKo) {
 const modelGroupCache = new Map() // brandKo -> { time, map: Map(engLower -> koreanValue) }
 const MODEL_GROUP_TTL = 6 * 60 * 60 * 1000
 
-function findModelGroupNode(nodes) {
+// iNav модноос нэрээр нь facet зангилаа олно (Manufacturer, ModelGroup…).
+function findNavNode(nodes, name) {
   let found = null
   ;(function rec(n) {
     if (!n || found) return
     if (Array.isArray(n)) return n.forEach(rec)
     if (typeof n === 'object') {
-      if (n.Name === 'ModelGroup') { found = n; return }
+      if (n.Name === name) { found = n; return }
       for (const k of Object.keys(n)) rec(n[k])
     }
   })(nodes)
   return found
+}
+
+function findModelGroupNode(nodes) {
+  return findNavNode(nodes, 'ModelGroup')
+}
+
+// facet.Metadata.EngName[0] — Encar-ийн албан ёсны англи нэр.
+function facetEngName(f) {
+  const en = f && f.Metadata && Array.isArray(f.Metadata.EngName) ? f.Metadata.EngName[0] : null
+  return en ? String(en).trim() : ''
 }
 
 async function resolveModelGroupKo(brandKo, engName) {
@@ -108,8 +119,12 @@ async function resolveModelGroupKo(brandKo, engName) {
       const node = findModelGroupNode(nav && nav.iNav && nav.iNav.Nodes)
       if (node && Array.isArray(node.Facets)) {
         for (const f of node.Facets) {
-          const en = f && f.Metadata && Array.isArray(f.Metadata.EngName) ? f.Metadata.EngName[0] : null
-          if (en && f.Value) map.set(String(en).trim().toLowerCase(), f.Value)
+          if (!f || !f.Value) continue
+          const en = facetEngName(f)
+          if (en) map.set(en.toLowerCase(), f.Value)
+          // EngName байхгүй загварын хувьд sidebar нь солонгос Value-г шууд
+          // харуулдаг тул түүгээрээ ч эргэж олдох ёстой.
+          map.set(String(f.Value).trim().toLowerCase(), f.Value)
         }
       }
     } catch (e) {
@@ -119,6 +134,41 @@ async function resolveModelGroupKo(brandKo, engName) {
     modelGroupCache.set(brandKo, entry)
   }
   return entry.map.get(eng) || null
+}
+
+// ===== Үйлдвэрлэгчийн facet (англи нэр ↔ солонгос Value) =====
+// BRAND_EN_TO_KO нь гараар барьсан толь — Encar дээр байгаа бүх брэндийг
+// хамардаггүй (Geely, Ineos, BAIC…). Sidebar нь facet-аас ирсэн англи нэрийг
+// шүүлтүүрт буцааж илгээдэг тул мэдэгдэхгүй нэрийг iNav-аас эргүүлж олно.
+const BRAND_FACET_TTL = 6 * 60 * 60 * 1000
+let brandFacetCache = { time: 0, enToKo: new Map() }
+
+async function loadBrandFacets() {
+  if (brandFacetCache.enToKo.size && Date.now() - brandFacetCache.time < BRAND_FACET_TTL) {
+    return brandFacetCache
+  }
+  const enToKo = new Map()
+  try {
+    const nav = await fetchNav(group('And', [rawLeaf('Hidden', 'N'), rawLeaf('CarType', 'A')]))
+    const node = findNavNode(nav && nav.iNav && nav.iNav.Nodes, 'Manufacturer')
+    for (const f of (node && node.Facets) || []) {
+      if (!f || !f.Value) continue
+      const en = BRAND_KO_TO_EN[f.Value] || facetEngName(f) || f.Value
+      enToKo.set(String(en).toLowerCase(), f.Value)
+    }
+  } catch (e) {
+    console.warn('[brand facets] nav resolve fail:', e.message)
+  }
+  if (enToKo.size) brandFacetCache = { time: Date.now(), enToKo }
+  return brandFacetCache
+}
+
+async function resolveBrandKo(en) {
+  if (!en) return null
+  const key = String(en).trim().toLowerCase()
+  if (BRAND_EN_TO_KO[key]) return BRAND_EN_TO_KO[key]
+  const c = await loadBrandFacets()
+  return c.enToKo.get(key) || null
 }
 
 function yearRange(from, to) {
@@ -137,7 +187,9 @@ function numRange(min, max) {
 function buildQuery(q, rates) {
   const kids = [rawLeaf('Hidden', 'N')]
 
-  const brandKo = q.brand ? BRAND_EN_TO_KO[String(q.brand).trim().toLowerCase()] || null : null
+  // __brandKo нь route handler дотор resolveBrandKo-оор урьдчилан шийдвэрлэгдсэн
+  // солонгос Manufacturer утга (buildQuery sync хэвээр үлдэнэ).
+  const brandKo = q.__brandKo || (q.brand ? BRAND_EN_TO_KO[String(q.brand).trim().toLowerCase()] || null : null)
   // model-ийг Encar-ийн харуулсан нэрээр (жагсаалтаас ирсэн) шууд дамжуулна.
   const modelName = q.model ? String(q.model).trim() : null
   // __modelGroupKo нь route handler дотор resolveModelGroupKo-оор урьдчилан
@@ -455,11 +507,11 @@ router.get('/', async (req, res) => {
     // Express 5-д req.query нь getter — хандах болгонд дахин parse хийдэг тул
     // түүн рүү бичсэн утга хадгалагдахгүй. Нэг удаа хувилж аваад дээр нь ажиллана.
     const query = { ...req.query }
+    if (query.brand) query.__brandKo = await resolveBrandKo(query.brand)
     // Загвар группын англи нэрийг (frontend-ээс ирсэн) Encar-ийн солонгос
     // ModelGroup утга руу хөрвүүлж, бүрэн группээр шүүнэ.
-    if (query.brand && query.model) {
-      const brandKo = BRAND_EN_TO_KO[String(query.brand).trim().toLowerCase()]
-      const groupKo = await resolveModelGroupKo(brandKo, query.model)
+    if (query.__brandKo && query.model) {
+      const groupKo = await resolveModelGroupKo(query.__brandKo, query.model)
       if (groupKo) query.__modelGroupKo = groupKo
     }
 
@@ -493,6 +545,98 @@ router.get('/stats', async (_req, res) => {
     })
   } catch (err) {
     res.status(502).json({ error: err.message })
+  }
+})
+
+// ===== GET /api/cars/facets — sidebar-ийн тоо бүхий жагсаалтууд =====
+// Encar-ийн iNav facet мод нь идэвхтэй шүүлтийн хүрээнд үйлдвэрлэгч бүрийн
+// (мөн брэнд сонгосон үед загвар групп бүрийн) зарын тоог буцаадаг.
+// Хариу нь fetchNav-ийн 24h кэшэн дээр суудаг тул нэмэлт ачаалал бага.
+function navQuery(q, rates, brandKo) {
+  const kids = [rawLeaf('Hidden', 'N')]
+  // brandKo байвал Manufacturer-ийг CarType-тай нэг C-групп дотор оруулна —
+  // ингэснээр ModelGroup салбар нээгдэж, загварын тоонууд гарч ирнэ.
+  kids.push(
+    brandKo
+      ? group('C', [rawLeaf('CarType', 'A'), leaf('Manufacturer', brandKo)])
+      : rawLeaf('CarType', 'A')
+  )
+
+  const yr = yearRange(q.yearFrom, q.yearTo)
+  if (yr) kids.push(rawLeaf('Year', yr))
+
+  const pr = numRange(usdToManwon(q.priceFrom, rates), usdToManwon(q.priceTo, rates))
+  if (pr) kids.push(rawLeaf('Price', pr))
+
+  const ml = numRange(
+    q.minMileage ? Number(q.minMileage) : null,
+    q.maxMileage ? Number(q.maxMileage) : null
+  )
+  if (ml) kids.push(rawLeaf('Mileage', ml))
+
+  if (q.fuelType) {
+    const ko = FUEL_EN_TO_KO[String(q.fuelType).trim().toLowerCase()]
+    if (ko) kids.push(leaf('FuelType', ko))
+  }
+  if (q.transmission) {
+    const ko = TRANS_EN_TO_KO[String(q.transmission).trim().toLowerCase()]
+    if (ko) kids.push(leaf('Transmission', ko))
+  }
+  if (q.color) {
+    const ko = COLOR_EN_TO_KO[String(q.color).trim().toLowerCase()]
+    if (ko) kids.push(leaf('Color', ko))
+  }
+  return group('And', kids)
+}
+
+const byName = (a, b) => a.name.localeCompare(b.name, 'en', { numeric: true, sensitivity: 'base' })
+
+// Хэд хэдэн солонгос Value нэг англи нэр рүү буудаг (쉐보레(GM대우) ба 쉐보레
+// хоёулаа "Chevrolet"). Шүүлтүүр нь зөвхөн нэгийг нь ашигладаг тул хамгийн
+// олон зартайг үлдээж, давхардлыг арилгана.
+function dedupeByName(items) {
+  const best = new Map()
+  for (const it of items) {
+    const prev = best.get(it.name)
+    if (!prev || it.count > prev.count) best.set(it.name, it)
+  }
+  return [...best.values()]
+}
+
+router.get('/facets', async (req, res) => {
+  try {
+    const rates = await getRates()
+    const q = { ...req.query }
+    const brandKo = q.brand ? await resolveBrandKo(q.brand) : null
+
+    const navAll = await fetchNav(navQuery(q, rates, null))
+    const manNode = findNavNode(navAll && navAll.iNav && navAll.iNav.Nodes, 'Manufacturer')
+    // "기타 제조사" / "기타 수입차" (бусад үйлдвэрлэгч) нь шүүлтэд ашиглагдахгүй.
+    const manufacturers = dedupeByName(
+      ((manNode && manNode.Facets) || [])
+        .filter((f) => f && f.Value && !/^기타/.test(f.Value) && Number(f.Count) > 0)
+        .map((f) => ({
+          name: BRAND_KO_TO_EN[f.Value] || facetEngName(f) || f.Value,
+          count: Number(f.Count) || 0,
+        }))
+    ).sort(byName)
+
+    let models = []
+    if (brandKo) {
+      const navBrand = await fetchNav(navQuery(q, rates, brandKo))
+      const mgNode = findNavNode(navBrand && navBrand.iNav && navBrand.iNav.Nodes, 'ModelGroup')
+      models = dedupeByName(
+        ((mgNode && mgNode.Facets) || [])
+          .filter((f) => f && f.Value && Number(f.Count) > 0)
+          .map((f) => ({ name: facetEngName(f) || f.Value, count: Number(f.Count) || 0 }))
+      ).sort(byName)
+    }
+
+    res.set('Cache-Control', CACHE_HEADER)
+    res.json({ manufacturers, models, total: Number(navAll && navAll.Count) || 0 })
+  } catch (err) {
+    console.error('encar facets error:', err.message)
+    res.status(502).json({ error: err.message, manufacturers: [], models: [], total: 0 })
   }
 })
 
@@ -533,4 +677,4 @@ router.post('/pricing-breakdown', (req, res) => {
 
 module.exports = router
 // Тестэд зориулж цэвэр функцуудыг экспортолно.
-module.exports._internal = { buildQuery, buildTruckQuery, sortToken, normalizeList, normalizeDetail, usdToManwon, resolveModelGroupKo }
+module.exports._internal = { buildQuery, buildTruckQuery, navQuery, sortToken, normalizeList, normalizeDetail, usdToManwon, resolveModelGroupKo, resolveBrandKo }

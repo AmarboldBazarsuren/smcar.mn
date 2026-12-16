@@ -90,9 +90,9 @@ export default function About() {
             <p className="text-[12px] uppercase tracking-wider text-gray-500 mb-1">Солонгос утас</p>
             <p className="text-[20px] font-bold text-gray-900">+82 10-2339-6492</p>
           </a>
-          <a href="tel:+97672105633" className="block bg-white border border-gray-200 hover:border-red-300 hover:shadow-md rounded-2xl p-5 transition">
-            <p className="text-[12px] uppercase tracking-wider text-gray-500 mb-1">Монгол утас</p>
-            <p className="text-[20px] font-bold text-gray-900">+976 7210-5633</p>
+          <a href="tel:+97699062328" className="block bg-white border border-gray-200 hover:border-red-300 hover:shadow-md rounded-2xl p-5 transition">
+            <p className="text-[12px] uppercase tracking-wider text-gray-500 mb-1">Монгол дах борлуулалтын ерөнхий менежер</p>
+            <p className="text-[20px] font-bold text-gray-900">9906-2328</p>
           </a>
           <a href="mailto:somangtrd@gmail.com" className="md:col-span-3 block bg-white border border-gray-200 hover:border-red-300 hover:shadow-md rounded-2xl p-5 transition">
             <p className="text-[12px] uppercase tracking-wider text-gray-500 mb-1">И-мэйл</p>

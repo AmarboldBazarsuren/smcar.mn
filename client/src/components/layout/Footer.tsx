@@ -94,9 +94,9 @@ export default function Footer() {
                 </a>
               </li>
               <li>
-                <span className="text-red-50/55 text-[13px] block">Монгол утас</span>
-                <a href="tel:+97672105633" className="text-white hover:text-red-300 transition">
-                  +976 7210-5633
+                <span className="text-red-50/55 text-[13px] block">Монгол дах борлуулалтын ерөнхий менежер</span>
+                <a href="tel:+97699062328" className="text-white hover:text-red-300 transition">
+                  9906-2328
                 </a>
               </li>
               <li>

@@ -20,6 +20,8 @@ export default function CarList() {
     priceTo: searchParams.get('priceTo') ? Number(searchParams.get('priceTo')) : undefined,
     fuelType: searchParams.get('fuelType') || undefined,
     transmission: searchParams.get('transmission') || undefined,
+    color: searchParams.get('color') || undefined,
+    minMileage: searchParams.get('minMileage') ? Number(searchParams.get('minMileage')) : undefined,
     maxMileage: searchParams.get('maxMileage') ? Number(searchParams.get('maxMileage')) : undefined,
     body_type: searchParams.get('body_type') || undefined,
     sortBy: (searchParams.get('sortBy') as CarFilters['sortBy']) || 'scraped_at',
@@ -75,7 +77,32 @@ export default function CarList() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const activeCount = [filters.brand, filters.model, filters.fuelType, filters.transmission, filters.yearFrom, filters.yearTo, filters.priceFrom, filters.priceTo, filters.maxMileage].filter(Boolean).length
+  const activeCount = [filters.brand, filters.model, filters.fuelType, filters.transmission, filters.color, filters.yearFrom, filters.yearTo, filters.priceFrom, filters.priceTo, filters.minMileage, filters.maxMileage].filter(Boolean).length
+
+  const clearFilters = () =>
+    handleFilterChange({
+      brand: undefined,
+      model: undefined,
+      yearFrom: undefined,
+      yearTo: undefined,
+      priceFrom: undefined,
+      priceTo: undefined,
+      fuelType: undefined,
+      transmission: undefined,
+      color: undefined,
+      minMileage: undefined,
+      maxMileage: undefined,
+    })
+
+  // encar.mn/search-ийн эрэмбийн товчнууд.
+  const SORTS: { label: string; sortBy: CarFilters['sortBy']; sortOrder: CarFilters['sortOrder'] }[] = [
+    { label: 'Үнэ ↑', sortBy: 'price', sortOrder: 'asc' },
+    { label: 'Үнэ ↓', sortBy: 'price', sortOrder: 'desc' },
+    { label: 'Гүйлт ↑', sortBy: 'mileage', sortOrder: 'asc' },
+    { label: 'Гүйлт ↓', sortBy: 'mileage', sortOrder: 'desc' },
+    { label: 'Он ↓', sortBy: 'year', sortOrder: 'desc' },
+    { label: 'Шинэ', sortBy: 'scraped_at', sortOrder: 'desc' },
+  ]
 
   return (
     <main className="bg-white min-h-screen">
@@ -135,22 +162,6 @@ export default function CarList() {
             </div>
 
             <div className="flex items-center gap-2.5">
-              {/* Sort */}
-              <select
-                value={`${filters.sortBy}_${filters.sortOrder}`}
-                onChange={(e) => {
-                  const [sortBy, sortOrder] = e.target.value.split('_')
-                  handleFilterChange({ sortBy: sortBy as CarFilters['sortBy'], sortOrder: sortOrder as CarFilters['sortOrder'] })
-                }}
-                className="hidden sm:block text-[18px] text-gray-600 border border-gray-200 rounded-lg px-3 py-2 bg-white focus:outline-none focus:border-gray-400"
-              >
-                <option value="scraped_at_desc">Шинэ нэмэгдсэн</option>
-                <option value="price_asc">Үнэ: Бага → Их</option>
-                <option value="price_desc">Үнэ: Их → Бага</option>
-                <option value="year_desc">Он: Шинэ</option>
-                <option value="mileage_asc">Гүйлт: Бага</option>
-              </select>
-
               {/* Mobile filter button */}
               <button
                 onClick={() => setMobileFilter(true)}
@@ -170,9 +181,9 @@ export default function CarList() {
       <div className="max-w-[1400px] mx-auto px-4 lg:px-8 py-6">
         <div className="flex gap-8">
           {/* Desktop sidebar */}
-          <aside className="hidden lg:block w-[240px] shrink-0">
-            <div className="sticky top-[76px]">
-              <CarFilter filters={filters} onFilterChange={handleFilterChange} availableBrands={specialBrands} availableModels={isVehicleTypeFilter ? SPECIAL_MODELS : undefined} />
+          <aside className="hidden lg:block w-[250px] shrink-0">
+            <div className="sticky top-[76px] max-h-[calc(100vh-96px)] overflow-y-auto pr-1 filter-scroll">
+              <CarFilter filters={filters} onFilterChange={handleFilterChange} availableBrands={specialBrands} availableModels={isVehicleTypeFilter ? SPECIAL_MODELS : undefined} facetFilters={apiFilters} />
             </div>
           </aside>
 
@@ -187,13 +198,46 @@ export default function CarList() {
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
                   </button>
                 </div>
-                <CarFilter filters={filters} onFilterChange={handleFilterChange} availableBrands={specialBrands} availableModels={isVehicleTypeFilter ? SPECIAL_MODELS : undefined} />
+                <CarFilter filters={filters} onFilterChange={handleFilterChange} availableBrands={specialBrands} availableModels={isVehicleTypeFilter ? SPECIAL_MODELS : undefined} facetFilters={apiFilters} />
               </div>
             </div>
           )}
 
           {/* Results */}
           <div className="flex-1 min-w-0">
+            {/* Toolbar: цэвэрлэх + эрэмбэ (encar.mn/search) */}
+            <div className="flex items-center justify-between gap-3 border border-gray-200 rounded-lg bg-white px-3 py-2 mb-4 max-w-full">
+              <button
+                type="button"
+                onClick={clearFilters}
+                disabled={activeCount === 0}
+                className="flex items-center gap-1.5 text-[14px] text-gray-500 hover:text-primary disabled:opacity-40 disabled:hover:text-gray-500 transition shrink-0"
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+                </svg>
+                Шүүлтүүрийг цэвэрлэх
+              </button>
+
+              <div className="flex items-center gap-1 overflow-x-auto min-w-0">
+                {SORTS.map((s) => {
+                  const active = filters.sortBy === s.sortBy && filters.sortOrder === s.sortOrder
+                  return (
+                    <button
+                      key={s.label}
+                      type="button"
+                      onClick={() => handleFilterChange({ sortBy: s.sortBy, sortOrder: s.sortOrder })}
+                      className={`px-2.5 py-1 text-[14px] rounded-md whitespace-nowrap transition ${
+                        active ? 'bg-dark text-white font-semibold' : 'text-gray-500 hover:bg-gray-100'
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
             <CarGrid cars={data?.cars ?? []} loading={isLoading} rates={rates} />
 
             {/* Pagination */}

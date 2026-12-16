@@ -309,11 +309,11 @@ export default function CarDetail() {
                   010-5657-6492
                 </a>
                 <a
-                  href="tel:+97672105633"
+                  href="tel:+97699062328"
                   className="flex items-center justify-center gap-2 bg-white border border-gray-200 text-dark py-3.5 rounded-xl text-[18px] font-semibold hover:bg-gray-50 transition"
                 >
                   <span className="text-[18px]">🇲🇳</span>
-                  7210-5633
+                  9906-2328
                 </a>
               </div>
 

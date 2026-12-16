@@ -179,6 +179,8 @@ const TRANS_EN_TO_KO = {
   automatic: '오토',
   manual: '수동',
   cvt: 'CVT',
+  'semi-automatic': '세미오토',
+  semi: '세미오토',
 }
 
 // ===== Color: English (frontend filter) → Korean (Encar query) =====

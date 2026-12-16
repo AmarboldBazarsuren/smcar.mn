@@ -285,10 +285,10 @@ export default function CarDetailNew() {
                   🇰🇷 010-5657-6492
                 </a>
                 <a
-                  href="tel:+97672105633"
+                  href="tel:+97699062328"
                   className="flex items-center justify-center gap-2 bg-white border border-gray-200 text-gray-800 py-3 rounded-2xl text-[14px] font-semibold hover:bg-gray-50 transition"
                 >
-                  🇲🇳 7210-5633
+                  🇲🇳 9906-2328
                 </a>
               </div>
 
